@@ -1,0 +1,31 @@
+name: ci
+on:
+  pull_request:
+    branches: [beta, main]
+  push:
+    branches: [beta]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m unittest discover -v
+      - if: github.event_name == 'push'
+        run: test ! -f FAIL_ON_BETA
+
+  tests-passed:
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - if: github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'hotfix/')
+        run: |
+          extra=$(gh api "repos/$GITHUB_REPOSITORY/compare/beta...$HEAD" --jq .ahead_by)
+          echo "Commits in this PR that are not on beta: $extra"
+          test "$extra" = 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
